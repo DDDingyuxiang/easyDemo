@@ -1,0 +1,84 @@
+<!doctype html>
+<html>
+  <body>
+    <canvas id="gameCanvas" width="800" height="600" style="border: 1px solid #000"></canvas>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <script>
+      const socket = io("http://localhost:3000");
+      const canvas = document.getElementById("gameCanvas");
+      const ctx = canvas.getContext("2d");
+
+      let myId = null;
+      let players = {}; 
+      const myPosition = { x: 100, y: 100 };
+
+      // --- 1. 网络事件监听 (只在初始化时设置一次，不要放在 keydown 里) ---
+      socket.on("connect", () => {
+        console.log("连接成功!socket.id:", socket.id);
+        myId = socket.id;
+      });
+
+      socket.on("connect_error", (err) => {
+        console.error("!!! 连接失败:", err);
+      });
+
+      socket.on("sync", (data) => {
+        // 接收服务端广播，更新本地玩家列表
+        // console.log("收到服务器同步包:", data);
+        data.players.forEach((p) => {
+          players[p.id] = p;
+        });
+      });
+
+      // --- 2. 输入监听 ---
+      window.addEventListener("keydown", (e) => {
+        const speed = 10;
+        let moved = false;
+        if (e.key === "w") { myPosition.y -= speed; moved = true; }
+        if (e.key === "a") { myPosition.x -= speed; moved = true; }
+        if (e.key === "s") { myPosition.y += speed; moved = true; }
+        if (e.key === "d") { myPosition.x += speed; moved = true; }
+
+        if (moved) {
+          // 发送位置给后端
+          socket.emit("move", { x: myPosition.x, y: myPosition.y });
+        }
+      });
+
+      // --- 3. 渲染循环 ---
+      function render() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  
+  // 1. 先画其他玩家（来自服务器同步）
+  for (let id in players) {
+    // 跳过自己，避免画两次
+    if (id === myId) continue;
+    
+    const p = players[id];
+    drawPlayer(p.x, p.y, "red");
+  }
+  
+  // 2. 画自己（使用本地实时位置，零延迟响应）
+  if (myId) {
+    drawPlayer(myPosition.x, myPosition.y, "blue");
+    // 同时更新 players 中自己的位置，保持数据一致性
+    players[myId] = { id: myId, x: myPosition.x, y: myPosition.y };
+  }
+  
+  requestAnimationFrame(render);
+}
+
+// 抽一个绘制函数
+function drawPlayer(x, y, color) {
+  ctx.beginPath();
+  ctx.arc(x, y, 15, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.closePath();
+}
+
+      // 启动渲染
+      render();
+    </script>
+  </body>
+</html>
